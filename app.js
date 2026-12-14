@@ -979,9 +979,6 @@ function renderHomeView() {
   const activeDateObj = parseLocalDate(activeDateStr);
   const guestMode = isGuestUser();
 
-  document.getElementById('hero-token-num').textContent = user.token || '--';
-  document.getElementById('hero-user-name').textContent = user.name || 'Member';
-
   const weekDates = getWeekDates(activeDateObj);
   let weekBookedCount = 0;
   weekDates.forEach(dStr => {
@@ -993,17 +990,12 @@ function renderHomeView() {
 
   const cycleRange = getBillingCycleRange(0);
   const cycleTotals = computeReportSummary(cycleRange.start, cycleRange.end);
-  document.getElementById('hero-cycle-headline').textContent = `${weekBookedCount} / 21 Meals`;
-  document.getElementById('hero-cycle-sub').textContent =
-    `${cycleRange.label}: Billed ₹${cycleTotals.usedAmount.toFixed(0)} (${cycleTotals.usedPoints} Pts) • Total ₹${cycleTotals.totalAmount.toFixed(0)}`;
+  document.getElementById('hero-cycle-label').textContent = cycleRange.label;
+  document.getElementById('hero-cycle-billed').textContent = `₹${cycleTotals.usedAmount.toFixed(0)}`;
+  document.getElementById('hero-cycle-pts').textContent = `${cycleTotals.usedPoints} Pts billed`;
+  document.getElementById('hero-cycle-headline').textContent = `${weekBookedCount} / 21`;
+  document.getElementById('hero-cycle-total').textContent = `Total ₹${cycleTotals.totalAmount.toFixed(0)}`;
   document.getElementById('hero-progress-fill').style.width = `${Math.min(100, Math.round((weekBookedCount / 21) * 100))}%`;
-
-  let selectedDayBooked = 0;
-  MEALS.forEach(m => {
-    const s = getSlotState(state.serverBookings, activeDateStr, m.key);
-    if (guestMode ? s.booked && s.guests > 0 : s.booked) selectedDayBooked += 1;
-  });
-  document.getElementById('hero-today-ratio').textContent = `${selectedDayBooked}/3`;
 
   document.getElementById('home-entries-heading').textContent =
     activeDateStr === todayStr ? "Today's Meals" : `${DAYS_FULL[activeDateObj.getDay()]}'s Meals`;

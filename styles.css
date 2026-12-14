@@ -671,6 +671,72 @@ body.dark-theme .top-bar {
   transition: width 0.3s ease;
 }
 
+.dark-hero-compact {
+  padding: 12px 15px;
+  border-radius: 18px;
+}
+
+.compact-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.compact-hero-kicker {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+
+.compact-hero-billed {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.compact-hero-billed strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.compact-hero-billed span {
+  font-size: 0.72rem;
+  color: var(--dark-card-sub);
+  font-weight: 600;
+}
+
+.compact-hero-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.compact-hero-right strong {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.compact-hero-right span {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--dark-card-sub);
+  margin-top: 2px;
+}
+
+.compact-track {
+  height: 4px;
+  margin-top: 9px;
+}
+
 /* ---------- Notice & Section Headers ---------- */
 .notice-banner {
   display: flex;
