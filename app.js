@@ -70,7 +70,6 @@ const state = {
     draftEnd: ''
   },
   prefs: {
-    theme: 'system',
     soundAlerts: true
   }
 };
@@ -305,10 +304,7 @@ function loadPrefs() {
     const raw = localStorage.getItem(STORAGE_KEYS.prefs);
     if (raw) {
       const parsed = JSON.parse(raw);
-      state.prefs = { ...state.prefs, ...parsed };
-      if (!parsed.theme) {
-        state.prefs.theme = parsed.darkMode === true ? 'dark' : 'system';
-      }
+      state.prefs = { soundAlerts: parsed.soundAlerts !== false };
     }
   } catch (e) {
     console.warn(e);
@@ -325,26 +321,13 @@ function savePrefs() {
   applyPrefsToUI();
 }
 
-function resolveIsDarkTheme() {
-  const mode = state.prefs.theme || 'system';
-  if (mode === 'dark') return true;
-  if (mode === 'light') return false;
-  return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-}
-
 function applyPrefsToUI() {
-  const isDark = resolveIsDarkTheme();
-  document.body.classList.toggle('dark-theme', isDark);
+  document.body.classList.remove('dark-theme');
 
   const themeColorMeta = document.getElementById('meta-theme-color');
   if (themeColorMeta) {
-    themeColorMeta.setAttribute('content', isDark ? '#0e1116' : '#f6f7f9');
+    themeColorMeta.setAttribute('content', '#f6f7f9');
   }
-
-  const currentMode = state.prefs.theme || 'system';
-  document.querySelectorAll('[data-theme]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.theme === currentMode);
-  });
 
   const soundToggle = document.getElementById('toggle-sound-alerts');
   if (soundToggle) soundToggle.classList.toggle('on', Boolean(state.prefs.soundAlerts));
@@ -625,9 +608,6 @@ function performLogout() {
 async function refreshAllServerData(showToastFeedback = false) {
   if (!state.currentUser) return;
 
-  const refreshIcon = document.querySelector('#btn-quick-refresh i');
-  if (refreshIcon) refreshIcon.classList.add('fa-spin');
-
   try {
     const token = String(state.currentUser.token);
     const [userSnap, menuSnap, rateSnap, guestSnap, dateSnap, bookingsSnap] = await Promise.all([
@@ -680,8 +660,6 @@ async function refreshAllServerData(showToastFeedback = false) {
   } catch (err) {
     console.error('Sync failed:', err);
     showToast(`Sync failed: ${err.message}`, 'error');
-  } finally {
-    if (refreshIcon) refreshIcon.classList.remove('fa-spin');
   }
 }
 
@@ -979,23 +957,13 @@ function renderHomeView() {
   const activeDateObj = parseLocalDate(activeDateStr);
   const guestMode = isGuestUser();
 
-  const weekDates = getWeekDates(activeDateObj);
-  let weekBookedCount = 0;
-  weekDates.forEach(dStr => {
-    MEALS.forEach(m => {
-      const s = getSlotState(state.serverBookings, dStr, m.key);
-      if (guestMode ? s.booked && s.guests > 0 : s.booked) weekBookedCount += 1;
-    });
-  });
-
   const cycleRange = getBillingCycleRange(0);
   const cycleTotals = computeReportSummary(cycleRange.start, cycleRange.end);
+  document.getElementById('hero-token-num').textContent = `#${state.currentUser?.token || '--'}`;
+  document.getElementById('hero-user-name').textContent = state.currentUser?.name || 'Member';
   document.getElementById('hero-cycle-label').textContent = cycleRange.label;
   document.getElementById('hero-cycle-billed').textContent = `₹${cycleTotals.usedAmount.toFixed(0)}`;
-  document.getElementById('hero-cycle-pts').textContent = `${cycleTotals.usedPoints} Pts billed`;
-  document.getElementById('hero-cycle-headline').textContent = `${weekBookedCount} / 21`;
-  document.getElementById('hero-cycle-total').textContent = `Total ₹${cycleTotals.totalAmount.toFixed(0)}`;
-  document.getElementById('hero-progress-fill').style.width = `${Math.min(100, Math.round((weekBookedCount / 21) * 100))}%`;
+  document.getElementById('hero-cycle-pts').textContent = `${cycleTotals.usedPoints} Pts`;
 
   document.getElementById('home-entries-heading').textContent =
     activeDateStr === todayStr ? "Today's Meals" : `${DAYS_FULL[activeDateObj.getDay()]}'s Meals`;
@@ -2213,7 +2181,6 @@ function wireEvents() {
   document.getElementById('btn-top-prev-day').addEventListener('click', () => shiftSelectedDay(-1));
   document.getElementById('btn-top-next-day').addEventListener('click', () => shiftSelectedDay(1));
 
-  document.getElementById('btn-quick-refresh').addEventListener('click', () => refreshAllServerData(true));
   document.getElementById('btn-account-refresh').addEventListener('click', () => refreshAllServerData(true));
   document.getElementById('btn-download-csv').addEventListener('click', downloadExpenditureCSV);
   document.getElementById('btn-download-pdf').addEventListener('click', openPrintableExpenditureReport);
@@ -2222,12 +2189,6 @@ function wireEvents() {
   document.getElementById('btn-sidebar-logout').addEventListener('click', confirmLogout);
   document.getElementById('btn-account-logout').addEventListener('click', confirmLogout);
 
-  document.querySelectorAll('[data-theme]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.prefs.theme = btn.dataset.theme;
-      savePrefs();
-    });
-  });
   document.getElementById('toggle-sound-alerts').addEventListener('click', () => {
     state.prefs.soundAlerts = !state.prefs.soundAlerts;
     savePrefs();
@@ -2303,18 +2264,164 @@ function wireEvents() {
   });
 }
 
+function initElasticPullToRefresh() {
+  const indicator = document.getElementById('ptr-indicator');
+  const spinnerSvg = document.getElementById('ptr-spinner-svg');
+  const mainArea = document.getElementById('main-scroll-area');
+  if (!indicator || !spinnerSvg || !mainArea) return;
+
+  const DEAD_ZONE = 16;
+  const TRIGGER_DIST = 78;
+  const MAX_DIST = 116;
+
+  let tracking = false;
+  let pulling = false;
+  let isRefreshing = false;
+  let startX = 0;
+  let startY = 0;
+  let currentPull = 0;
+
+  function setPullVisuals(pullDist, animated = false) {
+    mainArea.classList.toggle('ptr-animating', animated);
+    indicator.classList.toggle('is-dragging', !animated && pullDist > 0);
+
+    if (pullDist <= 0) {
+      mainArea.style.transform = '';
+      indicator.style.transform = '';
+      indicator.style.opacity = '';
+      indicator.classList.remove('is-ready');
+      spinnerSvg.style.transform = '';
+      return;
+    }
+
+    const progress = Math.min(1, pullDist / TRIGGER_DIST);
+    const scale = 0.72 + progress * 0.28;
+    const indicatorY = -44 + pullDist * 0.76;
+
+    mainArea.style.transform = `translate3d(0, ${pullDist * 0.42}px, 0)`;
+    indicator.style.transform = `translate(-50%, ${indicatorY}px) scale(${scale})`;
+    indicator.style.opacity = String(Math.min(1, progress * 1.15));
+    indicator.classList.toggle('is-ready', pullDist >= TRIGGER_DIST);
+    spinnerSvg.style.transform = `rotate(${Math.round(progress * 280)}deg)`;
+  }
+
+  function beginPull(x, y, target) {
+    if (isRefreshing || !state.currentUser) return;
+    if (document.querySelector('.modal-backdrop.active')) return;
+    if ((window.scrollY || document.documentElement.scrollTop || 0) > 1) return;
+    if (target && target.closest && target.closest('button, a, input, select, textarea, .rep-cycles-scroll')) return;
+    tracking = true;
+    pulling = false;
+    startX = x;
+    startY = y;
+    currentPull = 0;
+  }
+
+  function movePull(x, y, cancelableEvent) {
+    if (!tracking || isRefreshing) return;
+    const dx = x - startX;
+    const dy = y - startY;
+
+    if (!pulling) {
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
+        tracking = false;
+        return;
+      }
+      if (dy < DEAD_ZONE || (window.scrollY || document.documentElement.scrollTop || 0) > 1) {
+        if (dy < -6) tracking = false;
+        return;
+      }
+      pulling = true;
+    }
+
+    if (dy <= DEAD_ZONE) {
+      currentPull = 0;
+      setPullVisuals(0, false);
+      return;
+    }
+
+    if (cancelableEvent && cancelableEvent.cancelable) cancelableEvent.preventDefault();
+    // Heavy elastic damping so accidental light swipes never trigger refresh
+    const damped = Math.min(MAX_DIST, Math.pow(dy - DEAD_ZONE, 0.72) * 1.45);
+    currentPull = damped;
+    setPullVisuals(damped, false);
+  }
+
+  window.addEventListener(
+    'touchstart',
+    e => {
+      if (e.touches.length !== 1) return;
+      beginPull(e.touches[0].clientX, e.touches[0].clientY, null);
+    },
+    { passive: true }
+  );
+
+  window.addEventListener(
+    'touchmove',
+    e => {
+      if (e.touches.length !== 1) return;
+      movePull(e.touches[0].clientX, e.touches[0].clientY, e);
+    },
+    { passive: false }
+  );
+
+  window.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    beginPull(e.clientX, e.clientY, e.target);
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!tracking) return;
+    movePull(e.clientX, e.clientY, null);
+  });
+
+  async function finishPull() {
+    if (!tracking) return;
+    tracking = false;
+    if (!pulling) return;
+    pulling = false;
+
+    if (currentPull >= TRIGGER_DIST && !isRefreshing) {
+      isRefreshing = true;
+      currentPull = 0;
+      mainArea.classList.add('ptr-animating');
+      mainArea.style.transform = 'translate3d(0, 44px, 0)';
+      indicator.classList.remove('is-dragging', 'is-ready');
+      indicator.classList.add('is-refreshing');
+      spinnerSvg.style.transform = '';
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate(12);
+        } catch {}
+      }
+      const started = Date.now();
+      try {
+        await refreshAllServerData(true);
+      } finally {
+        const elapsed = Date.now() - started;
+        if (elapsed < 480) {
+          await new Promise(resolve => setTimeout(resolve, 480 - elapsed));
+        }
+        indicator.classList.remove('is-refreshing');
+        setPullVisuals(0, true);
+        isRefreshing = false;
+      }
+    } else {
+      currentPull = 0;
+      setPullVisuals(0, true);
+    }
+  }
+
+  window.addEventListener('touchend', finishPull, { passive: true });
+  window.addEventListener('touchcancel', finishPull, { passive: true });
+  window.addEventListener('mouseup', finishPull);
+}
+
 function initApp() {
   loadPrefs();
   wireEvents();
+  initElasticPullToRefresh();
   renderSavedTokenChips();
-
-  // Follow OS light/dark changes automatically when theme is set to 'system'
-  if (window.matchMedia) {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    if (mediaQuery.addEventListener) {
-      mediaQuery.addEventListener('change', applyPrefsToUI);
-    }
-  }
 
   // Prevent Safari double-tap/gesture zoom without blocking vertical scrolling
   document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
