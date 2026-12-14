@@ -181,7 +181,13 @@ function getMealConfigForDate(dateStr, mealKey) {
 function showToast(message, type = 'info') {
   const el = document.getElementById('toast');
   if (!el) return;
-  el.textContent = message;
+  const iconMap = {
+    success: 'fa-circle-check',
+    error: 'fa-circle-exclamation',
+    info: 'fa-circle-info'
+  };
+  const iconClass = iconMap[type] || iconMap.info;
+  el.innerHTML = `<i class="fa-solid ${iconClass} toast-icon"></i><span>${escapeHtml(message)}</span>`;
   el.className = `toast ${type} show`;
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
