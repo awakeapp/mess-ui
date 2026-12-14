@@ -1,6 +1,6 @@
 {
-  "name": "Suprabhatham Mess",
-  "short_name": "Mess UI",
+  "name": "MESS",
+  "short_name": "MESS",
   "description": "Mobile-first Suprabhatham Mess booking & account portal",
   "start_url": "./index.html",
   "display": "standalone",
